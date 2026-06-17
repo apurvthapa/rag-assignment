@@ -1,9 +1,9 @@
 import re
 from state_schema.schema import ChatState
-from structured_output.stucture import structured_model, final_answer_structure, structured_model_2
+from structured_output.stucture import structured_model, final_answer_structure, rag_or_chat_model, str_answer_model, structured_model_2
 from models.model import embeddings
 from langchain_community.vectorstores import FAISS
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 vectorstore = FAISS.load_local(
     "faiss_index",
@@ -219,16 +219,11 @@ Instructions:
         "answer": response.answer,
         "industry": response.industry,
         "url": response.url,
-        "messages": [
-        AIMessage(
-            content=response.answer,
-            additional_kwargs={
-                "industry": response.industry,
-                "url": response.url,
-            },
-        )
-    ],
-}
+        "history": [
+            HumanMessage(content=user_query),
+            AIMessage(content=response.answer)
+        ]
+    }
         
 def reranker(state: ChatState):
 
@@ -275,3 +270,88 @@ User Query:
     state["useful_context"] = state["useful_context"][:5]
 
     return state
+
+
+def chat_or_rag(state: ChatState):
+
+    user_query = state["user_query"]
+    prompt = f"""
+    You are a routing node in a chatbot + RAG system.
+    
+    Your task is to classify the user's query into exactly one category:
+    
+    1. chat
+    - General conversation
+    - Greetings
+    - Questions about previous conversation history
+    - Questions about previous answers
+    - Personal information already mentioned in the conversation
+    - Requests to summarize, rewrite, explain, or format previous answers
+    
+    Examples:
+    - What was the last question I asked?
+    - What is my name?
+    - Rewrite the last answer in bullet points.
+    - Summarize our conversation.
+    - Explain your previous answer.
+    - Hello
+    - How are you?
+    
+    2. rag
+    - Questions that require information from the knowledge base
+    - Questions about documents, reports, studies, research papers, or company publications
+    - Questions related to AI, Generative AI, Machine Learning, Data Science, Energy, Workforce, Technology, Digital Transformation, etc., that are expected to be answered using retrieved documents
+    - Questions about reports from companies such as KPMG, EY, Deloitte, PwC, Accenture, McKinsey, BCG, Kearney, Gartner, and similar organizations
+    - Questions asking to compare, summarize, analyze, or extract information from those documents
+    
+    Examples:
+    - What does the KPMG report say about Generative AI?
+    - Summarize EY's findings on AI adoption.
+    - Compare Deloitte and PwC studies on workforce transformation.
+    - What are the key trends in the energy workforce report?
+    - What does the document say about AI agents?
+    - Compare the last answer with KPMG studies.
+    
+    Return ONLY one word:
+    
+    chat
+    or
+    rag
+    
+    User Query:
+    {user_query}
+    """
+    response = rag_or_chat_model.invoke(prompt)
+    rag_or_chat = response.rag_or_chat
+    
+    return {"rag_or_chat": rag_or_chat }
+
+
+def chat_tool(state: ChatState):
+
+    user_query = state["user_query"]
+    history = state["history"]
+
+    prompt = f"""
+    You are a helpful chatbot.
+
+    Previous Conversation:
+    {history}
+
+    User Question:
+    {user_query}
+
+    Answer naturally based on the conversation history.
+    """
+
+    response = str_answer_model.invoke(prompt)
+
+    answer = response.answer
+
+    return {
+        "answer": answer,
+        "history": [
+            HumanMessage(content=user_query),
+            AIMessage(content=answer)
+        ]
+    }

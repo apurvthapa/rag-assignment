@@ -22,4 +22,4 @@ def add_thread(thread_id):
         )
 def load_conversation(thread_id):
     state = rag.get_state(config = {"configurable": {"thread_id": thread_id}})
-    return state.values.get('messages', [])
+    return state.values.get('history', [])
